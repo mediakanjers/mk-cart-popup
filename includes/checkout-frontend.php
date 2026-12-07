@@ -208,6 +208,33 @@ add_action( 'wp_footer', 'mkcp_checkout_dequeue_theme_scripts', 15 );
 // try/catch) so an unusual callback shape is skipped rather than fataling
 // the checkout page.
 
+// Ondersteunt, naast platte functienamen, ook class-method-callables via het
+// mkcp_checkout_dequeue_exclude_functions-filter — als 'Class::method'-string
+// of als [ClassName, method]/[$instance, method]-array. Zonder dit kon een
+// thema een singleton-methode (bv. een staffelprijs-berekening) niet
+// uitzonderen zonder de methode eerst naar de scaffold-map te verplaatsen.
+function mkcp_checkout_callable_is_excluded( $func, array $exclude_names ) {
+    if ( empty( $exclude_names ) ) return false;
+
+    if ( is_string( $func ) ) {
+        return in_array( $func, $exclude_names, true );
+    }
+
+    if ( is_array( $func ) && count( $func ) === 2 ) {
+        $cls = is_object( $func[0] ) ? get_class( $func[0] ) : $func[0];
+
+        foreach ( $exclude_names as $name ) {
+            if ( is_string( $name ) && $name === ( $cls . '::' . $func[1] ) ) return true;
+            if ( is_array( $name ) && count( $name ) === 2 ) {
+                $name_cls = is_object( $name[0] ) ? get_class( $name[0] ) : $name[0];
+                if ( $name_cls === $cls && $name[1] === $func[1] ) return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 function mkcp_checkout_remove_theme_hooks() {
     if ( ! function_exists( 'is_checkout' ) || ! is_checkout() ) return;
     if ( ! function_exists( 'mkcp_is_enabled' ) || ! mkcp_is_enabled() ) return;
@@ -244,10 +271,13 @@ function mkcp_checkout_remove_theme_hooks() {
 
     // Escape hatch: a theme hook that must survive even though its file is
     // outside the scaffold folder, e.g. because another surviving script
-    // implicitly depends on it in a way WordPress has no record of. Named
-    // functions only — a Closure has no stable name to filter on, and if you
-    // can edit the file you can just move it into the scaffold folder
-    // instead. See mk-cart-popup/checkout-hooks.php for an example.
+    // implicitly depends on it in a way WordPress has no record of. Accepts
+    // plain function-name strings, 'Class::method' strings, or
+    // [ClassName, method]/[$instance, method] arrays — a Closure has no
+    // stable name to filter on, and if you can edit the file you can just
+    // move it into the scaffold folder instead. See
+    // mkcp_checkout_callable_is_excluded() above and
+    // mk-cart-popup/checkout-hooks.php for an example.
     $exclude_names = apply_filters( 'mkcp_checkout_dequeue_exclude_functions', [] );
 
     // Deze WooCommerce "cart item data"-filters blijven altijd buiten schot.
@@ -258,7 +288,19 @@ function mkcp_checkout_remove_theme_hooks() {
     // zelf op een vaste plek in de layout zet, nooit de layout zelf — sweepen
     // kan hier dus nooit een layoutprobleem oplossen, alleen klantdata laten
     // verdwijnen.
+    //
+    // 2e, veel ernstiger incident (dekitschuure.nl, gemeld 2026-12-07): een
+    // thema-hook op woocommerce_before_calculate_totals (staffelprijzen, via
+    // set_price() op de cartregel) werd door deze sweep weggehaald. De
+    // winkelwagen/pop-up rekenden daardoor wél met de staffelprijs, maar de
+    // checkout en de uiteindelijke bestelling weer met de basisprijs — een
+    // klant heeft hierdoor te veel afgerekend. Geen foutmelding, geen
+    // layout-afwijking: alleen het bedrag klopte niet. Zelfde redenering als
+    // hierboven, nu toegepast op élke hook die een BEDRAG/PRIJS/ORDERDATA
+    // teruggeeft i.p.v. layout bepaalt — die hoort hier nooit weggeveegd te
+    // worden, alleen pure render-hooks zijn hier het doelwit.
     $protected_hooks = [
+        // Weergave van cart-/orderregels (1e incident, hierboven)
         'woocommerce_get_item_data',
         'woocommerce_cart_item_name',
         'woocommerce_cart_item_thumbnail',
@@ -268,6 +310,35 @@ function mkcp_checkout_remove_theme_hooks() {
         'woocommerce_order_item_name',
         'woocommerce_order_item_thumbnail',
         'woocommerce_order_item_class',
+
+        // Totalen & toeslagen
+        'woocommerce_before_calculate_totals',
+        'woocommerce_after_calculate_totals',
+        'woocommerce_cart_calculate_fees',
+        'woocommerce_calculated_total',
+
+        // Productprijzen (incl. variaties)
+        'woocommerce_product_get_price',
+        'woocommerce_product_get_regular_price',
+        'woocommerce_product_get_sale_price',
+        'woocommerce_product_variation_get_price',
+        'woocommerce_product_variation_get_regular_price',
+        'woocommerce_product_variation_get_sale_price',
+
+        // Cart-data uit de sessie
+        'woocommerce_get_cart_item_from_session',
+        'woocommerce_add_cart_item_data',
+        'woocommerce_add_cart_item',
+
+        // Orderregels en order
+        'woocommerce_checkout_create_order_line_item',
+        'woocommerce_checkout_create_order',
+
+        // Verzending en BTW
+        'woocommerce_package_rates',
+        'woocommerce_shipping_packages',
+        'woocommerce_product_get_tax_class',
+        'woocommerce_matched_rates',
     ];
 
     global $wp_filter;
@@ -281,7 +352,7 @@ function mkcp_checkout_remove_theme_hooks() {
             foreach ( $hook_obj->callbacks as $priority => $callbacks ) {
                 foreach ( $callbacks as $cb ) {
                     $func = $cb['function'] ?? null;
-                    if ( is_string( $func ) && in_array( $func, $exclude_names, true ) ) continue;
+                    if ( mkcp_checkout_callable_is_excluded( $func, $exclude_names ) ) continue;
                     try {
                         if ( is_array( $func ) && count( $func ) === 2 ) {
                             $ref = new ReflectionMethod( $func[0], $func[1] );

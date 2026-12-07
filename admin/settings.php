@@ -391,6 +391,7 @@ add_action( 'admin_init', function() {
         'abandoned_cart_body'     => $is_premium ? sanitize_textarea_field( wp_unslash( $post['mkcp_abandoned_cart_body'] ?? '' ) )               : (string) ( $existing['abandoned_cart_body'] ?? '' ),
         'stock_indicator'         => $is_premium ? ! empty( $post['mkcp_stock_indicator'] )                                                     : (bool) ( $existing['stock_indicator'] ?? false ),
         'stock_threshold'         => $is_premium ? max( 1, intval( $post['mkcp_stock_threshold'] ?? 5 ) )                                       : (int) ( $existing['stock_threshold'] ?? 5 ),
+        'price_adjustment_indicator' => $is_premium ? ! empty( $post['mkcp_price_adjustment_indicator'] )                                        : (bool) ( $existing['price_adjustment_indicator'] ?? false ),
         'blocks'                  => $is_premium ? mkcp_sanitize_blocks( wp_unslash( $post['mkcp_blocks'] ?? '[]' ) )                           : ( $existing['blocks'] ?? [] ),
         'crosssell_enabled'       => ! empty( $post['mkcp_crosssell_enabled'] ),
         'crosssell_mode'          => in_array( $post['mkcp_crosssell_mode'] ?? '', [ 'crosssells', 'category' ], true ) ? $post['mkcp_crosssell_mode'] : 'category',

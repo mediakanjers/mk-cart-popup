@@ -3121,6 +3121,31 @@ a.mkcp-block-img-link {
 }
 
 
+/* ── Staffelprijs/prijsaanpassing-indicator ──────────────────────────────── */
+
+.mk-cart-popup__price-adjustment-badge {
+    display    : inline-flex;
+    align-items: center;
+    width      : fit-content;
+    gap        : 4px;
+    font-size  : var(--mkcp-font-xs);
+    font-weight: 500;
+    color      : #1565a3;
+    background : #eef6fc;
+    border     : 1px solid #c3dff0;
+    border-radius: 4px;
+    padding    : 2px 7px;
+    margin-top : 4px;
+    line-height: 1.4;
+
+    svg {
+        width    : 11px;
+        height   : 11px;
+        flex-shrink: 0;
+    }
+}
+
+
 /* ── Save for later ──────────────────────────────────────────────────────── */
 
 .mk-cart-popup__save-later {

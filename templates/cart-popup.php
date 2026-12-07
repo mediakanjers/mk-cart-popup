@@ -334,7 +334,16 @@ $app_mode = function_exists( 'mkcp_license_has' ) && mkcp_license_has( 'premium'
                         </div>
                         <?php endif; ?>
 
-                        <?php echo wc_get_formatted_cart_item_data( $cart_item ); ?>
+                        <?php
+                        // woocommerce_get_item_data-notitie ("Let op: Staffelprijs
+                        // toegepast") is bedoeld voor checkout/bedankt-pagina/e-mail,
+                        // niet voor de pop-up — die krijgt hieronder zijn eigen,
+                        // compactere badge. Filter hier tijdelijk uit om dubbele
+                        // weergave te voorkomen.
+                        remove_filter( 'woocommerce_get_item_data', 'mkcp_checkout_add_price_adjustment_note', 10 );
+                        echo wc_get_formatted_cart_item_data( $cart_item );
+                        add_filter( 'woocommerce_get_item_data', 'mkcp_checkout_add_price_adjustment_note', 10, 2 );
+                        ?>
 
                         <?php if ( $show_stock_badge ) : ?>
                         <div class="mk-cart-popup__stock-badge">
@@ -342,6 +351,8 @@ $app_mode = function_exists( 'mkcp_license_has' ) && mkcp_license_has( 'premium'
                             <?php echo esc_html( sprintf( _n( 'Nog maar %d op voorraad', 'Nog maar %d op voorraad', $stock_qty, 'mk-cart-popup' ), $stock_qty ) ); ?>
                         </div>
                         <?php endif; ?>
+
+                        <?php mkcp_render_price_adjustment_badge( $cart_item, $config ); ?>
 
                         <?php if ( $price_flags['item'] ) : ?>
                         <div class="mk-cart-popup__item-price">

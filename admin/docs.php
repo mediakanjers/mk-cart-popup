@@ -160,7 +160,7 @@ function mkcp_render_docs_page() {
                         <code class="mkcp-docs-code"><span class="hi">Bezoeker klikt "Toevoegen"</span>
  │
  ▼
-<span class="hi2">JS onderschept form.cart submit</span>   ← ook voor variabele en groepsproducten
+<span class="hi2">JS onderschept form.cart submit</span>   ← ook voor variabele producten
  │
  ▼
 <span class="hi2">AJAX → WooCommerce add_to_cart</span>
@@ -175,10 +175,14 @@ function mkcp_render_docs_page() {
 <span class="hi">Popup schuift open</span></code>
 
                         <div class="mkcp-docs-callout mkcp-docs-callout--info" style="margin-top:14px">
+                            <strong>Groepsproducten (sinds 1.17.0):</strong> een groepsproduct (één hoofdproduct met een tabel van losse child-producten, elk met eigen aantal) stuurt <code>quantity[child_id]=n</code> per rij — dat ondersteunt WooCommerce's eigen <code>wc-ajax=add_to_cart</code>-endpoint niet. Deze formulieren worden daarom herkend (op het <code>quantity[</code>-patroon) en lopen via een eigen endpoint, <code>mkcp_add_grouped_to_cart</code>, dat alle geselecteerde child-producten in één keer valideert en toevoegt — inclusief voorraadcontrole per child en een duidelijke melding als een deel niet beschikbaar is, terwijl de rest gewoon wordt toegevoegd.
+                        </div>
+
+                        <div class="mkcp-docs-callout mkcp-docs-callout--info" style="margin-top:14px">
                             <strong>Cart-drawer:</strong><br>
                             <code>mk-cart-popup.php</code> — alle PHP hooks en AJAX handlers<br>
                             <code>templates/cart-popup.php</code> — HTML van de drawer (ook WC fragment)<br>
-                            <code>assets/cart-popup.js</code> — open/sluit, AJAX intercept, qty/remove, kortingscodes<br>
+                            <code>assets/cart-popup.js</code> — open/sluit, AJAX intercept (incl. groepsproducten), qty/remove, kortingscodes<br>
                             <code>assets/cart-popup.css</code> — alle stijlen via CSS custom properties<br><br>
                             <strong>Cart Checkout:</strong><br>
                             <code>includes/checkout-frontend.php</code> — header, stappenindicator, footer en de "Theme hooks/CSS uitschakelen"-sweep<br>
@@ -239,7 +243,7 @@ function mkcp_render_docs_page() {
                                 <tr><td><code>Google API-sleutel</code> / <code>Place ID</code></td><td style="color:var(--mkcp-ui-text2)">Alleen bij bron "Google Reviews": API-sleutel (Places API) en de Place ID van de vestiging. Een dagelijkse WP-Cron-taak haalt de score op en cachet 'm; de badge zelf doet nooit een live call. <strong>Nu verversen</strong> test met de live formulierwaarden (ook ongesaved), niet per se de opgeslagen instelling.</td><td style="color:var(--mkcp-ui-text3)">Leeg</td></tr>
 
                                 <tr style="background:var(--mkcp-ui-surface2)"><td colspan="3" style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--mkcp-ui-text3);padding:7px 12px">Conversie &amp; tracking <span style="font-size:9px;background:var(--mkcp-ui-accent-soft);color:var(--mkcp-ui-accent);border-radius:3px;padding:1px 5px;margin-left:6px;letter-spacing:0;text-transform:none;font-weight:600">Premium</span></td></tr>
-                                <tr><td><code>BTW opsplitsing</code></td><td style="color:var(--mkcp-ui-text2)">Voegt een incl./excl. BTW-schakelaar toe in de popup. Voorkeur wordt opgeslagen in <code>localStorage['mkcp_btw_pref']</code>.</td><td style="color:var(--mkcp-ui-text3)">Uit</td></tr>
+                                <tr><td><code>BTW opsplitsing</code></td><td style="color:var(--mkcp-ui-text2)">Voegt een incl./excl. BTW-schakelaar toe in de popup én op checkout. Voorkeur wordt opgeslagen in <code>localStorage['mkcp_btw_pref']</code>. Sinds 1.16.1: een thema met zijn eigen BTW-schakelaar in bv. de header kan koppelen via <code>window.mkcpBtwSwitch.set('excl')</code> / <code>.get()</code> i.p.v. de plugin's checkbox te simuleren, en luisteren op het <code>document</code>-event <code>mkcp:btw-changed</code> (<code>event.detail.pref</code>) om zelf bijgewerkt te blijven wanneer de voorkeur elders wijzigt.</td><td style="color:var(--mkcp-ui-text3)">Uit</td></tr>
                                 <tr><td><code>Analytics (GA4 / GTM)</code></td><td style="color:var(--mkcp-ui-text2)">Stuurt <code>add_to_cart</code>, <code>remove_from_cart</code> en <code>begin_checkout</code> naar <code>window.dataLayer</code>.</td><td style="color:var(--mkcp-ui-text3)">Uit</td></tr>
 
                                 <tr style="background:var(--mkcp-ui-surface2)"><td colspan="3" style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--mkcp-ui-text3);padding:7px 12px">Bewaar voor later <span style="font-size:9px;background:var(--mkcp-ui-accent-soft);color:var(--mkcp-ui-accent);border-radius:3px;padding:1px 5px;margin-left:6px;letter-spacing:0;text-transform:none;font-weight:600">Premium</span></td></tr>
@@ -316,6 +320,14 @@ function mkcp_render_docs_page() {
 
                         <div class="mkcp-docs-callout mkcp-docs-callout--tip">
                             <strong>Aanbevolen werkwijze:</strong> zet beide opties aan tijdens de ontwikkeling van een eigen checkout. Migreer daarna de hooks die je nodig hebt vanuit <code>functions.php</code> naar <code>mk-cart-popup/checkout-hooks.php</code>. Zo weet je precies welke code actief is op de betaalpagina.
+                        </div>
+
+                        <div class="mkcp-docs-callout mkcp-docs-callout--warn" style="margin-top:10px">
+                            <strong>Let op bij "Theme hooks uitschakelen" (sinds 1.16.1):</strong> deze sweep verwijdert nooit meer hooks die een <em>bedrag</em> bepalen — bv. <code>woocommerce_before_calculate_totals</code>, productprijs-filters, verzend- en BTW-gerelateerde hooks en orderregels blijven altijd staan, ook als het bestand van de callback in het thema staat. Reden: een thema-hook met staffelprijzen op <code>woocommerce_before_calculate_totals</code> werd eerder wél weggeveegd, waardoor de winkelwagen met de staffelprijs rekende maar de checkout/order met de basisprijs — zonder enige foutmelding. Heeft je thema nóg een prijs-/totaalhook die hier niet onder valt? Zonder van/naar de scaffold-map te verhuizen kun je 'm uitzonderen via <code>mkcp_checkout_dequeue_exclude_functions</code> — accepteert nu ook <code>'Klasse::methode'</code>-strings en <code>[Klasse, 'methode']</code>-arrays, niet meer alleen platte functienamen.
+                        </div>
+
+                        <div class="mkcp-docs-callout mkcp-docs-callout--tip" style="margin-top:10px">
+                            <strong>Staffelprijs-indicator (premium, sinds 1.17.0):</strong> als extra vangnet tegen genoemd scenario kun je onder <code>Instellingen → Checkout</code> een badge laten tonen zodra de live prijs van een winkelwagenregel afwijkt van de normale catalogusprijs — zichtbaar in zowel de winkelwagen-pop-up als het besteloverzicht op checkout. Deze detectie kijkt alleen naar het resultaat (huidige prijs vs. catalogusprijs), niet naar de oorzaak, en werkt dus met élk mechanisme dat de prijs van een cart item aanpast — een eigen staffelprijzen-plugin, een thema-hook, of iets anders. Technisch via WooCommerce's eigen <code>woocommerce_get_item_data</code>-filter op checkout (een live-cart-weergave-filter — dit label verschijnt dus niet meer op de bedankt-pagina of in de bestelbevestigingsmail, want daar leest WooCommerce de opgeslagen order-item-meta i.p.v. deze filter); de pop-up toont een eigen, compactere badge in dezelfde stijl als de voorraadbadge. De plugin dwingt bovendien zelf een herberekening af zodra deze instelling aanstaat, zodat ook WooCommerce's eigen achtergrond-ververing van de pop-up (cart-fragments) de aangepaste prijs altijd blijft tonen in plaats van terug te vallen op de basisprijs.
                         </div>
 
                         <p style="font-size:12px; color:var(--mkcp-ui-text3); margin:24px 0 6px; font-weight:600; text-transform:uppercase; letter-spacing:.4px">Afhalen, bezorgdatum &amp; keuzekaarten</p>
@@ -521,6 +533,7 @@ function mkcp_render_docs_page() {
                                 <tr><td><code>save_for_later</code></td><td style="color:var(--mkcp-ui-text3)">bool</td><td style="color:var(--mkcp-ui-text2)">Bewaar voor later-functie inschakelen</td></tr>
                                 <tr><td><code>stock_indicator</code></td><td style="color:var(--mkcp-ui-text3)">bool</td><td style="color:var(--mkcp-ui-text2)">Voorraadwaarschuwing op bewaarde items</td></tr>
                                 <tr><td><code>stock_threshold</code></td><td style="color:var(--mkcp-ui-text3)">int</td><td style="color:var(--mkcp-ui-text2)">Stuks waaronder "laag op voorraad" verschijnt</td></tr>
+                                <tr><td><code>price_adjustment_indicator</code></td><td style="color:var(--mkcp-ui-text3)">bool</td><td style="color:var(--mkcp-ui-text2)">Label bij winkelwagenregels met een aangepaste prijs (bv. staffelprijzen) — zowel pop-up als checkout</td></tr>
                                 <tr><td><code>cart_icon_selector</code></td><td style="color:var(--mkcp-ui-text3)">string</td><td style="color:var(--mkcp-ui-text2)">CSS-selector voor het winkelwagen-icoon in de header</td></tr>
                                 <tr><td><code>cart_badge_position</code></td><td style="color:var(--mkcp-ui-text3)">string</td><td style="color:var(--mkcp-ui-text2)"><code>top-right</code> / <code>top-left</code> / <code>bottom-right</code> / <code>bottom-left</code></td></tr>
                                 <tr><td><code>save_cart_url</code></td><td style="color:var(--mkcp-ui-text3)">bool</td><td style="color:var(--mkcp-ui-text2)">Herstel-link genereren inschakelen</td></tr>
