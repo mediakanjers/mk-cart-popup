@@ -22,6 +22,15 @@ function mkcp_changelog_format_date( string $date ): string {
 function mkcp_changelog_entries() {
     return [
         [
+            'version' => '1.16.1',
+            'date'    => '2026-12-07',
+            'items'   => [
+                'Fix (urgent): de "Theme hooks uitschakelen"-optie op checkout kon per ongeluk ook thema-hooks verwijderen die een bedrag bepalen (bv. staffelprijzen via woocommerce_before_calculate_totals) — de winkelwagen rekende dan met de juiste prijs, maar de checkout en de bestelling met de basisprijs, zonder enige foutmelding. Hooks die bedragen, producttotalen, verzendkosten, BTW of orderregels bepalen worden nu altijd uitgezonderd van deze opschoning.',
+                'Verbetering: de uitzonderingslijst voor "Theme hooks uitschakelen" (het mkcp_checkout_dequeue_exclude_functions-filter) accepteert nu ook class-methodes (\'Klasse::methode\' of [Klasse, \'methode\']), niet meer alleen platte functienamen.',
+                'Nieuw: publieke JS-koppeling (window.mkcpBtwSwitch.set()/get() + het document-event mkcp:btw-changed) zodat een thema-eigen incl./excl.-BTW-schakelaar netjes kan samenwerken met de schakelaar van de plugin, zonder de plugin\'s eigen schakelaar te moeten simuleren.',
+            ],
+        ],
+        [
             'version' => '1.16.0',
             'date'    => '2026-11-17',
             'items'   => [

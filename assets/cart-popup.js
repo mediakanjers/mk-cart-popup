@@ -412,9 +412,25 @@
         }
     }
 
+    // Meldt een daadwerkelijke voorkeurswijziging aan de rest van de pagina —
+    // zodat een thema-integratie één event kan afluisteren i.p.v. zelf op
+    // localStorage te pollen of (de eerder gebruikte workaround) de
+    // .js-mkcp-btw-toggle checkbox te simuleren + een native change-event af
+    // te vuren. Zie ook assets/checkout-btw.js, dat hetzelfde event afvuurt/
+    // afluistert voor de checkout-pagina.
+    function notifyBtwChanged( pref, source ) {
+        try {
+            document.dispatchEvent( new CustomEvent( 'mkcp:btw-changed', {
+                detail: { pref: pref, source: source || 'popup' }
+            } ) );
+        } catch (e) {}
+    }
+
     $( document ).on( 'click', '.js-mkcp-btw', function () {
-        localStorage.setItem( 'mkcp_btw_pref', $( this ).data( 'pref' ) );
+        var pref = $( this ).data( 'pref' );
+        localStorage.setItem( 'mkcp_btw_pref', pref );
         syncBtw( true );
+        notifyBtwChanged( pref, 'toggle' );
     } );
 
     // Ripple-effect bij het klikken op de BTW-toggle — puur decoratief, los
@@ -430,16 +446,50 @@
     } );
 
     $( document ).on( 'change', '.js-mkcp-btw-toggle', function () {
-        localStorage.setItem( 'mkcp_btw_pref', this.checked ? 'incl' : 'excl' );
+        var pref = this.checked ? 'incl' : 'excl';
+        localStorage.setItem( 'mkcp_btw_pref', pref );
         syncBtw( true );
+        notifyBtwChanged( pref, 'toggle' );
     } );
 
     // Bridge: listen for the theme's own BTW switch (uses sessionStorage +
-    // 'incl-btw'/'excl-btw' format) so both switches stay in sync.
+    // 'incl-btw'/'excl-btw' format) so both switches stay in sync. Oudere,
+    // thema-specifieke koppeling — blijft bestaan naast de generieke
+    // window.mkcpBtwSwitch-API hieronder, die nieuwe/andere thema-schakelaars
+    // zonder deze exacte class/sessionStorage-aanname kunnen gebruiken.
     $( document ).on( 'change', '.btw-switch .switch', function () {
         var raw  = sessionStorage.getItem( 'btw_preference' ) || 'incl-btw';
         var pref = raw.indexOf( 'excl' ) !== -1 ? 'excl' : 'incl';
         localStorage.setItem( 'mkcp_btw_pref', pref );
+        syncBtw( true );
+        notifyBtwChanged( pref, 'theme-bridge' );
+    } );
+
+    // Publieke, minimale API — zie assets/checkout-btw.js voor dezelfde
+    // definitie (incl. lock()/unlock() voor BTW-verlegging). Hier via
+    // Object.assign samengevoegd i.p.v. overschreven: welk van de twee
+    // bestanden als laatste laadt, maakt dan niet uit voor welke methodes
+    // beschikbaar zijn.
+    window.mkcpBtwSwitch = Object.assign( window.mkcpBtwSwitch || {}, {
+        get: function () {
+            try { return localStorage.getItem( 'mkcp_btw_pref' ) || 'incl'; } catch (e) { return 'incl'; }
+        },
+        set: function ( pref, source ) {
+            if ( pref !== 'incl' && pref !== 'excl' ) return false;
+            localStorage.setItem( 'mkcp_btw_pref', pref );
+            syncBtw( true );
+            notifyBtwChanged( pref, source || 'api' );
+            return true;
+        }
+    } );
+
+    // Sync op dezelfde pagina wanneer de ANDERE helft van de API (hierboven,
+    // of checkout-btw.js's set()/lock()/unlock()) de wijziging daadwerkelijk
+    // heeft doorgevoerd — nodig omdat Object.assign ervoor zorgt dat maar 1
+    // van de twee bestanden' set()-functie ooit wordt uitgevoerd, maar beide
+    // bestanden wel hun EIGEN DOM (popup resp. checkout-pagina) moeten
+    // bijwerken.
+    $( document ).on( 'mkcp:btw-changed', function () {
         syncBtw( true );
     } );
 
