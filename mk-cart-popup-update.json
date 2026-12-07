@@ -1,13 +1,13 @@
 {
     "name": "MK Cart Popup",
     "slug": "mk-cart-popup",
-    "version": "1.16.1",
+    "version": "1.17.0",
     "author": "Mediakanjers",
     "requires": "6.0",
     "requires_php": "8.1",
     "tested": "6.9",
-    "download_url": "https://github.com/mediakanjers/mk-cart-popup/releases/download/v1.16.1/mk-cart-popup.zip",
+    "download_url": "https://github.com/mediakanjers/mk-cart-popup/releases/download/v1.17.0/mk-cart-popup.zip",
     "details_url": "https://github.com/mediakanjers/mk-cart-popup/releases",
     "description": "Slide-in cart drawer, checkout builder, customer account mini-app (orders, wishlist, returns, notifications) and abandoned-cart recovery for WooCommerce — all in one plugin.",
-    "changelog": "<h4>1.16.1</h4><ul><li>Fix (urgent): de &quot;Theme hooks uitschakelen&quot;-optie op checkout kon per ongeluk ook thema-hooks verwijderen die een bedrag bepalen (bv. staffelprijzen via woocommerce_before_calculate_totals) — de winkelwagen rekende dan met de juiste prijs, maar de checkout en de bestelling met de basisprijs, zonder enige foutmelding. Hooks die bedragen, producttotalen, verzendkosten, BTW of orderregels bepalen worden nu altijd uitgezonderd van deze opschoning.</li><li>Verbetering: de uitzonderingslijst voor &quot;Theme hooks uitschakelen&quot; (het mkcp_checkout_dequeue_exclude_functions-filter) accepteert nu ook class-methodes (&#039;Klasse::methode&#039; of [Klasse, &#039;methode&#039;]), niet meer alleen platte functienamen.</li><li>Nieuw: publieke JS-koppeling (window.mkcpBtwSwitch.set()/get() + het document-event mkcp:btw-changed) zodat een thema-eigen incl./excl.-BTW-schakelaar netjes kan samenwerken met de schakelaar van de plugin, zonder de plugin&#039;s eigen schakelaar te moeten simuleren.</li></ul>"
+    "changelog": "<h4>1.17.0</h4><ul><li>Nieuw (premium): staffelprijs-indicator &#8212; toont een badge bij winkelwagenregels waarvan de prijs afwijkt van de normale catalogusprijs (bv. door een staffelprijzen- of bulkkorting-mechanisme van je thema of een andere plugin), zowel in de winkelwagen-pop-up als in het besteloverzicht op checkout. Werkt automatisch met elk mechanisme dat de prijs van een cart item aanpast, zonder koppeling nodig (Instellingen &#8594; Checkout &#8594; Staffelprijs-indicator).</li><li>Fix: bij een paginalaad kon de staffelprijs-indicator (en de onderliggende aangepaste prijs zelf) na een fractie van een seconde weer terugspringen naar de basisprijs &#8212; WooCommerce ververst de winkelwagen-pop-up altijd zelf nog eens via een eigen achtergrondverzoek (cart-fragments), dat los van de normale paginalaad draait en daardoor de prijsaanpassing niet automatisch opnieuw toepaste. Gebeurt nu niet meer.</li></ul>"
 }
