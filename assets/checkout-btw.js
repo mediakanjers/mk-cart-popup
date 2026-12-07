@@ -37,6 +37,18 @@
         try { localStorage.setItem( PREF_KEY, val ); } catch (e) {}
     }
 
+    // Eén centraal punt dat elke daadwerkelijke voorkeurswijziging meldt —
+    // zodat een thema-integratie niet meer zelf op localStorage/'storage'
+    // moet pollen of (de eerder gebruikte workaround) de .js-mkcp-btw-toggle
+    // checkbox moet simuleren + een native change-event erop afvuren.
+    function notifyChanged( pref, source ) {
+        try {
+            document.dispatchEvent( new CustomEvent( 'mkcp:btw-changed', {
+                detail: { pref: pref, source: source || 'checkout' }
+            } ) );
+        } catch (e) {}
+    }
+
     // Fix thead/tfoot alignment when a theme adds extra columns (thumbnail, quantity)
     // to the checkout review-order table. The standard WC template has 2 columns;
     // themes may add more. Without this, "SUBTOTAAL" header and tfoot values land
@@ -128,14 +140,35 @@
         if ( locked ) return;
         var input = e.target.closest( '.js-mkcp-btw-toggle' );
         if ( ! input ) return;
-        setPref( input.checked ? 'incl' : 'excl' );
+        var pref = input.checked ? 'incl' : 'excl';
+        setPref( pref );
         applyPref( true );
+        notifyChanged( pref, 'toggle' );
     } );
 
     // Publieke, minimale API zodat andere checkout-integraties (bv. de
-    // BTW-verlegging bij een geldig BTW-nummer) de prijsweergave kunnen
-    // forceren zonder de private pref-state hier te hoeven kennen/dupliceren.
-    window.mkcpBtwSwitch = {
+    // BTW-verlegging bij een geldig BTW-nummer, of een thema-eigen BTW-
+    // schakelaar in de header) de prijsweergave kunnen lezen/forceren zonder
+    // de private pref-state hier te hoeven kennen/dupliceren. Wordt hier
+    // samengevoegd i.p.v. overschreven: assets/cart-popup.js (sitewide, ook
+    // op checkout aanwezig) definieert hetzelfde object met get()/set(), de
+    // laadvolgorde van de twee scripts maakt dan niet uit.
+    window.mkcpBtwSwitch = Object.assign( window.mkcpBtwSwitch || {}, {
+        get: getPref,
+
+        // set(pref, source): forceer 'incl'/'excl', negeert ongeldige waarden
+        // en een actieve lock. source is puur informatief, komt terug in het
+        // mkcp:btw-changed-event (bv. zodat een thema zijn EIGEN schakelaar
+        // niet nog eens bijwerkt op een event dat het zelf veroorzaakte).
+        set: function ( pref, source ) {
+            if ( locked ) return false;
+            if ( pref !== 'incl' && pref !== 'excl' ) return false;
+            setPref( pref );
+            applyPref( true );
+            notifyChanged( pref, source || 'api' );
+            return true;
+        },
+
         lock: function ( pref ) {
             if ( ! locked ) prefBeforeLock = getPref();
             locked = true;
@@ -143,6 +176,7 @@
             try { localStorage.setItem( LOCK_KEY, '1' ); } catch (e) {}
             applyPref( true );
             setButtonsDisabled( true );
+            notifyChanged( pref || 'excl', 'vat-lock' );
         },
         // forcePref (optioneel, 'incl'|'excl'): forceer deze stand na het
         // ontgrendelen i.p.v. terug te gaan naar wat de klant vóór de
@@ -155,11 +189,13 @@
             locked = false;
             setButtonsDisabled( false );
             try { localStorage.removeItem( LOCK_KEY ); } catch (e) {}
-            setPref( forcePref === 'incl' || forcePref === 'excl' ? forcePref : ( prefBeforeLock || 'incl' ) );
+            var pref = forcePref === 'incl' || forcePref === 'excl' ? forcePref : ( prefBeforeLock || 'incl' );
+            setPref( pref );
             applyPref( true );
             prefBeforeLock = null;
+            notifyChanged( pref, 'vat-unlock' );
         }
-    };
+    } );
 
     // Vangnet voor als de BTW-verlegging zelf niet (meer) draait op deze
     // pagina — bv. omdat een winkelier de "BTW-integratie" uitzet, de
@@ -189,9 +225,19 @@
         setPref( 'incl' );
     }
 
-    // Sync when popup changes pref in another tab or on the same page.
+    // Sync when popup changes pref in another tab.
     window.addEventListener( 'storage', function ( e ) {
         if ( e.key === PREF_KEY ) applyPref( true );
+    } );
+
+    // Sync on the SAME page/tab: 'storage' hierboven vuurt alleen in ANDERE
+    // tabs. window.mkcpBtwSwitch.set()/get() kan hier of vanuit
+    // assets/cart-popup.js (sitewide, ook op checkout geladen) aangeroepen
+    // worden — wie als laatste laadt "wint" die functie-definitie, dus deze
+    // pagina moet ook op het event zelf re-syncen, niet alleen op de eigen
+    // aanroep van setPref() hierboven.
+    document.addEventListener( 'mkcp:btw-changed', function () {
+        applyPref( true );
     } );
 
     // After WooCommerce AJAX refreshes the order review (address/shipping change),

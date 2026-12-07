@@ -710,6 +710,7 @@ $icons = [
                         [ 'label' => 'Winkelmand-link delen',    'active' => ! empty( $c['save_cart_url'] ) ],
                         [ 'label' => 'Winkelmand per e-mail',    'active' => ! empty( $c['save_cart_email'] ) ],
                         [ 'label' => 'Voorraad indicator',       'active' => ! empty( $c['stock_indicator'] ) ],
+                        [ 'label' => 'Staffelprijs-indicator',   'active' => ! empty( $c['price_adjustment_indicator'] ) ],
                         [ 'label' => 'Content Builder blokken',  'active' => $blocks_count > 0 ],
                     ];
                     $icon_check = '<svg viewBox="0 0 24 24" fill="none" stroke="#27ae60" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><polyline points="20 6 9 17 4 12"/></svg>';
@@ -2330,6 +2331,31 @@ $icons = [
                                 <input type="number" class="mkcp-input mkcp-input--sm" name="mkcp_stock_threshold"
                                        value="<?php echo esc_attr( $c['stock_threshold'] ?? 5 ); ?>" min="1" max="99" step="1">
                                 <p class="mkcp-input-hint">Alleen van toepassing op producten waarbij WooCommerce voorraad bijhoudt.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mkcp-glass" data-mkcp-tier="premium">
+                    <div class="mkcp-glass-header">
+                        <div class="mkcp-header-icon"><?php echo $icons['layers']; ?></div>
+                        <h3>Staffelprijs-indicator <span class="mkcp-premium-badge">Premium</span></h3>
+                    </div>
+                    <div class="mkcp-glass-body">
+                        <div class="mkcp-setting-row">
+                            <div class="mkcp-setting-label">
+                                <strong>Prijsaanpassing tonen</strong>
+                                <small>Toont een label bij winkelwagenregels waarvan de prijs is aangepast t.o.v. de normale prijs (bv. door een staffelprijzen- of bulkkorting-mechanisme van je thema of een andere plugin). Werkt automatisch met elk mechanisme dat de prijs van een cart item aanpast — geen koppeling nodig.</small>
+                            </div>
+                            <div class="mkcp-setting-control">
+                                <div class="mkcp-toggle-wrap">
+                                    <label class="mkcp-toggle">
+                                        <input type="checkbox" name="mkcp_price_adjustment_indicator" value="1" <?php checked( ! empty( $c['price_adjustment_indicator'] ) ); ?>>
+                                        <span class="mkcp-toggle-track"><span class="mkcp-toggle-thumb"></span></span>
+                                    </label>
+                                    <span class="mkcp-toggle-label">Staffelprijs-indicator ingeschakeld</span>
+                                </div>
+                                <p class="mkcp-input-hint">Zichtbaar in zowel de winkelwagen-pop-up als het besteloverzicht op checkout.</p>
                             </div>
                         </div>
                     </div>

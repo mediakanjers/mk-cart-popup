@@ -412,9 +412,25 @@
         }
     }
 
+    // Meldt een daadwerkelijke voorkeurswijziging aan de rest van de pagina —
+    // zodat een thema-integratie één event kan afluisteren i.p.v. zelf op
+    // localStorage te pollen of (de eerder gebruikte workaround) de
+    // .js-mkcp-btw-toggle checkbox te simuleren + een native change-event af
+    // te vuren. Zie ook assets/checkout-btw.js, dat hetzelfde event afvuurt/
+    // afluistert voor de checkout-pagina.
+    function notifyBtwChanged( pref, source ) {
+        try {
+            document.dispatchEvent( new CustomEvent( 'mkcp:btw-changed', {
+                detail: { pref: pref, source: source || 'popup' }
+            } ) );
+        } catch (e) {}
+    }
+
     $( document ).on( 'click', '.js-mkcp-btw', function () {
-        localStorage.setItem( 'mkcp_btw_pref', $( this ).data( 'pref' ) );
+        var pref = $( this ).data( 'pref' );
+        localStorage.setItem( 'mkcp_btw_pref', pref );
         syncBtw( true );
+        notifyBtwChanged( pref, 'toggle' );
     } );
 
     // Ripple-effect bij het klikken op de BTW-toggle — puur decoratief, los
@@ -430,16 +446,50 @@
     } );
 
     $( document ).on( 'change', '.js-mkcp-btw-toggle', function () {
-        localStorage.setItem( 'mkcp_btw_pref', this.checked ? 'incl' : 'excl' );
+        var pref = this.checked ? 'incl' : 'excl';
+        localStorage.setItem( 'mkcp_btw_pref', pref );
         syncBtw( true );
+        notifyBtwChanged( pref, 'toggle' );
     } );
 
     // Bridge: listen for the theme's own BTW switch (uses sessionStorage +
-    // 'incl-btw'/'excl-btw' format) so both switches stay in sync.
+    // 'incl-btw'/'excl-btw' format) so both switches stay in sync. Oudere,
+    // thema-specifieke koppeling — blijft bestaan naast de generieke
+    // window.mkcpBtwSwitch-API hieronder, die nieuwe/andere thema-schakelaars
+    // zonder deze exacte class/sessionStorage-aanname kunnen gebruiken.
     $( document ).on( 'change', '.btw-switch .switch', function () {
         var raw  = sessionStorage.getItem( 'btw_preference' ) || 'incl-btw';
         var pref = raw.indexOf( 'excl' ) !== -1 ? 'excl' : 'incl';
         localStorage.setItem( 'mkcp_btw_pref', pref );
+        syncBtw( true );
+        notifyBtwChanged( pref, 'theme-bridge' );
+    } );
+
+    // Publieke, minimale API — zie assets/checkout-btw.js voor dezelfde
+    // definitie (incl. lock()/unlock() voor BTW-verlegging). Hier via
+    // Object.assign samengevoegd i.p.v. overschreven: welk van de twee
+    // bestanden als laatste laadt, maakt dan niet uit voor welke methodes
+    // beschikbaar zijn.
+    window.mkcpBtwSwitch = Object.assign( window.mkcpBtwSwitch || {}, {
+        get: function () {
+            try { return localStorage.getItem( 'mkcp_btw_pref' ) || 'incl'; } catch (e) { return 'incl'; }
+        },
+        set: function ( pref, source ) {
+            if ( pref !== 'incl' && pref !== 'excl' ) return false;
+            localStorage.setItem( 'mkcp_btw_pref', pref );
+            syncBtw( true );
+            notifyBtwChanged( pref, source || 'api' );
+            return true;
+        }
+    } );
+
+    // Sync op dezelfde pagina wanneer de ANDERE helft van de API (hierboven,
+    // of checkout-btw.js's set()/lock()/unlock()) de wijziging daadwerkelijk
+    // heeft doorgevoerd — nodig omdat Object.assign ervoor zorgt dat maar 1
+    // van de twee bestanden' set()-functie ooit wordt uitgevoerd, maar beide
+    // bestanden wel hun EIGEN DOM (popup resp. checkout-pagina) moeten
+    // bijwerken.
+    $( document ).on( 'mkcp:btw-changed', function () {
         syncBtw( true );
     } );
 
@@ -840,9 +890,22 @@
     // required-markering elders in het formulier onze eigen AJAX-flow nooit
     // kan blokkeren — WooCommerce's server-side validatie is en blijft de
     // uiteindelijke bron van waarheid (zie res.error hieronder).
+    // Grouped products (parent met tabel van losse child-producten) posten
+    // quantity[child_id]=n per rij i.p.v. één [name="quantity"]-veld — dat
+    // patroon ondersteunt submitCartForm() niet (en WooCommerce's eigen
+    // wc-ajax=add_to_cart-endpoint ook niet), dus die hebben hun eigen flow.
+    function isGroupedForm( $form ) {
+        return $form.find( 'input[name^="quantity["]' ).length > 0;
+    }
+
     $( document ).on( 'click', 'form.cart .single_add_to_cart_button', function ( e ) {
         e.preventDefault();
-        submitCartForm( $( this ).closest( 'form.cart' ), $( this ) );
+        var $form = $( this ).closest( 'form.cart' );
+        if ( isGroupedForm( $form ) ) {
+            submitGroupedCartForm( $form, $( this ) );
+        } else {
+            submitCartForm( $form, $( this ) );
+        }
     } );
 
     // Vangnet voor submits die niet via een klik op de knop lopen (bv. Enter
@@ -850,7 +913,12 @@
     $( document ).on( 'submit', 'form.cart', function ( e ) {
         e.preventDefault();
         var $form = $( this );
-        submitCartForm( $form, $form.find( '.single_add_to_cart_button' ) );
+        var $btn  = $form.find( '.single_add_to_cart_button' );
+        if ( isGroupedForm( $form ) ) {
+            submitGroupedCartForm( $form, $btn );
+        } else {
+            submitCartForm( $form, $btn );
+        }
     } );
 
     function submitCartForm( $form, $btn ) {
@@ -975,6 +1043,75 @@
                 $btn.prop( 'disabled', false );
                 $form[0].submit();
             }
+        } );
+    }
+
+
+    // ── Intercept add-to-cart form submit (grouped products) ──────────────────
+    //
+    // Eén parent-product met een tabel van losse child-producten, elk met een
+    // eigen quantity[child_id]-veld. WooCommerce's eigen wc-ajax=add_to_cart
+    // ondersteunt geen meerdere producten in 1 call, dus dit gaat via een eigen
+    // endpoint dat alle children in 1 request-cyclus toevoegt (zie
+    // mkcp_ajax_add_grouped_to_cart in mk-cart-popup.php).
+
+    function submitGroupedCartForm( $form, $btn ) {
+        if ( $form.hasClass( 'mk-loading' ) ) return;
+
+        var items = {};
+        $form.find( 'input[name^="quantity["]' ).each( function () {
+            var m   = /quantity\[(\d+)\]/.exec( this.name );
+            var qty = parseInt( this.value || 0, 10 );
+            if ( m && qty > 0 ) items[ m[1] ] = qty;
+        } );
+
+        if ( $.isEmptyObject( items ) ) {
+            showToast( 'Kies eerst een aantal bij één van de producten.', 'error' );
+            return;
+        }
+
+        // De knop zelf heeft bij het grouped-template geen value/name="add-to-cart"
+        // (anders dan bij simpele/variabele producten) — de parent-ID staat hier
+        // alleen in een los verborgen <input name="add-to-cart">.
+        var parentId = parseInt(
+            $btn.val()
+            || $form.find( 'button[name="add-to-cart"]' ).val()
+            || $form.find( 'input[name="add-to-cart"]' ).val()
+            || 0,
+            10
+        );
+        var productName = $( 'h1.product_title, h1.entry-title' ).first().text().trim();
+
+        $form.addClass( 'mk-loading' );
+        $btn.prop( 'disabled', true );
+
+        cartAjax( 'mkcp_add_grouped_to_cart', {
+            parent_id: parentId,
+            items:     JSON.stringify( items )
+        }, function ( data ) {
+            $form.removeClass( 'mk-loading' );
+            $btn.prop( 'disabled', false );
+
+            openPopup( $btn[ 0 ] );
+
+            // Deels gelukt (bv. 1 van de children had geen voorraad): de
+            // gelukte children staan al in de winkelwagen, maar de klant moet
+            // ook weten welke child NIET is toegevoegd.
+            if ( data && data.message ) {
+                showToast( data.message, 'error' );
+            } else {
+                showAddedToast( productName );
+            }
+
+            var eventItems = [];
+            $.each( items, function ( childId, qty ) {
+                eventItems.push( { item_id: parseInt( childId, 10 ), item_name: productName, quantity: qty } );
+            } );
+            fireEvent( 'add_to_cart', { items: eventItems } );
+        }, function ( msg ) {
+            $form.removeClass( 'mk-loading' );
+            $btn.prop( 'disabled', false );
+            showToast( msg, 'error' );
         } );
     }
 

@@ -22,6 +22,24 @@ function mkcp_changelog_format_date( string $date ): string {
 function mkcp_changelog_entries() {
     return [
         [
+            'version' => '1.17.0',
+            'date'    => '2026-12-07',
+            'items'   => [
+                'Nieuw (premium): staffelprijs-indicator — toont een badge bij winkelwagenregels waarvan de prijs afwijkt van de normale catalogusprijs (bv. door een staffelprijzen- of bulkkorting-mechanisme van je thema of een andere plugin), zowel in de winkelwagen-pop-up als in het besteloverzicht op checkout. Werkt automatisch met elk mechanisme dat de prijs van een cart item aanpast, zonder koppeling nodig (Instellingen → Checkout → Staffelprijs-indicator).',
+                'Fix: bij een paginalaad kon de staffelprijs-indicator (en de onderliggende aangepaste prijs zelf) na een fractie van een seconde weer terugspringen naar de basisprijs — WooCommerce ververst de winkelwagen-pop-up altijd zelf nog eens via een eigen achtergrondverzoek (cart-fragments), dat los van de normale paginalaad draait en daardoor de prijsaanpassing niet automatisch opnieuw toepaste. Gebeurt nu niet meer.',
+            ],
+        ],
+        [
+            'version' => '1.16.1',
+            'date'    => '2026-12-07',
+            'items'   => [
+                'Fix (urgent): de "Theme hooks uitschakelen"-optie op checkout kon per ongeluk ook thema-hooks verwijderen die een bedrag bepalen (bv. staffelprijzen via woocommerce_before_calculate_totals) — de winkelwagen rekende dan met de juiste prijs, maar de checkout en de bestelling met de basisprijs, zonder enige foutmelding. Hooks die bedragen, producttotalen, verzendkosten, BTW of orderregels bepalen worden nu altijd uitgezonderd van deze opschoning.',
+                'Verbetering: de uitzonderingslijst voor "Theme hooks uitschakelen" (het mkcp_checkout_dequeue_exclude_functions-filter) accepteert nu ook class-methodes (\'Klasse::methode\' of [Klasse, \'methode\']), niet meer alleen platte functienamen.',
+                'Nieuw: publieke JS-koppeling (window.mkcpBtwSwitch.set()/get() + het document-event mkcp:btw-changed) zodat een thema-eigen incl./excl.-BTW-schakelaar netjes kan samenwerken met de schakelaar van de plugin, zonder de plugin\'s eigen schakelaar te moeten simuleren.',
+                'Nieuw: "In winkelwagen" van een grouped product (een hoofdproduct met een tabel van losse child-producten, elk met een eigen aantal) wordt nu volledig door de winkelwagen-pop-up afgehandeld. Alle gekozen child-producten worden in één keer toegevoegd en de pop-up opent meteen — voorheen werd dit type formulier door de pop-up wél "gevangen", maar met maar één aantalveld verkeerd verwerkt.',
+            ],
+        ],
+        [
             'version' => '1.16.0',
             'date'    => '2026-11-17',
             'items'   => [

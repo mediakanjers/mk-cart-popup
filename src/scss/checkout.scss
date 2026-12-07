@@ -1991,6 +1991,34 @@ body.mkcp-distraction-free-checkout .shop_table {
                 color        : var(--mkcp-text, #1f2937);
                 p { margin: 0; }
             }
+
+            // Staffelprijs-indicator: geen gewone "Label: Waarde"-rij, maar een
+            // badge/pill over de volle breedte — zelfde kleurstelling als de
+            // badge in de winkelwagen-pop-up (.mk-cart-popup__price-adjustment-badge).
+            dt.variation-staffelprijs {
+                display: none;
+            }
+            dd.variation-staffelprijs {
+                grid-column  : 1 / -1;
+                display      : inline-flex;
+                align-items  : center;
+                gap          : 4px;
+                width        : fit-content;
+                font-size    : 11px;
+                font-weight  : 500;
+                color        : #1565a3;
+                background   : #eef6fc;
+                border       : 1px solid #c3dff0;
+                border-radius: 4px;
+                padding      : 3px 8px;
+
+                &::before {
+                    content: '✓';
+                    font-weight: 700;
+                }
+
+                p { margin: 0; }
+            }
         }
     }
 

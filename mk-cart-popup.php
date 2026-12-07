@@ -2,7 +2,7 @@
 /**
  * Plugin Name:  MK Cart Popup & Checkout
  * Description:  Slide-in cart drawer, checkout builder, customer account mini-app (orders, wishlist, returns, notifications) and abandoned-cart recovery for WooCommerce — all in one plugin.
- * Version:      1.16.0
+ * Version:      1.17.0
  * Author:       Mediakanjers
  * Author URI:   https://mediakanjers.nl
  * Requires PHP: 8.1
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 define( 'MKCP_PATH', plugin_dir_path( __FILE__ ) );
 define( 'MKCP_URL',  plugin_dir_url( __FILE__ ) );
-define( 'MKCP_VER',  '1.16.0' );
+define( 'MKCP_VER',  '1.17.0' );
 
 // Ondergrens (px) voor de drawer-breedte: gedeeld door de winkelier-instelling
 // (admin/settings.php + de clamp in config.php), de sleepgreep-template
@@ -457,6 +457,17 @@ add_filter( 'woocommerce_add_to_cart_fragments', function( $fragments ) {
     if ( ! mkcp_woocommerce_active() || ! mkcp_is_enabled() || is_cart() || mkcp_is_distraction_free_checkout() ) return $fragments;
     if ( function_exists( 'mkcp_account_login_should_style' ) && mkcp_account_login_should_style() ) return $fragments;
     if ( ! mkcp_license_has( 'basic' ) ) return $fragments;
+    // Dit filter draait ook tijdens WooCommerce's EIGEN, passieve
+    // ?wc-ajax=get_refreshed_fragments-cyclus (cart-fragments.min.js, op elke
+    // paginalaad, zonder dat er iets aan de winkelwagen wijzigt) — dat
+    // verzoek bootstrapt WordPress zonder ooit de 'wp'-hook te vuren (zelfde
+    // reden als bij de checkout-sweep elders in dit bestand), dus de 'wp'-
+    // hook hieronder bij mkcp_force_recalc_for_price_adjustment_indicator()
+    // mist 'm. Zonder deze extra aanroep hier overschreef die ververste
+    // fragment de correct gerenderde pop-up (met staffelprijs) een fractie
+    // van een seconde na de eerste, wél-correcte paginalaad weer met de
+    // basisprijs — vandaar "laadt wel goed, maar verdwijnt meteen weer".
+    mkcp_force_recalc_for_price_adjustment_indicator();
     ob_start();
     include mkcp_get_template_path();
     $fragments['#mkcp-popup-refresh'] = ob_get_clean();
@@ -897,6 +908,103 @@ function mkcp_add_to_cart_validated( $product_id, $quantity = 1, $variation_id =
     return WC()->cart->add_to_cart( $product_id, $quantity, $variation_id, $variation );
 }
 
+// ── Staffelprijs/prijsaanpassing-detectie (generiek, los van het mechanisme) ──
+
+// WooCommerce berekent de winkelwagen-totalen NIET bij elke paginalaad opnieuw
+// — zodra de sessie al een cart_totals-snapshot heeft, wordt die hergebruikt
+// (zie WC_Cart_Session::get_cart_from_session()) en draait
+// woocommerce_before_calculate_totals pas weer bij een echte wijziging
+// (add/remove/qty/coupon). Een prijsaanpassing die dáárop leunt (zoals een
+// staffelprijzen-mechanisme) kan daardoor bij een gewone paginalaad tijdelijk
+// de basisprijs tonen i.p.v. de aangepaste prijs, tot de eerstvolgende
+// cart-wijziging — en dus ook deze indicator ten onrechte verbergen. Alleen
+// relevant (en dus alleen geactiveerd) als deze instelling aanstaat, om geen
+// onnodige extra herberekening te forceren op sites die 'm niet gebruiken.
+//
+// Draait bewust op TWEE plekken: hier op 'wp' (de normale, eerste paginalaad)
+// én hiernaast in de woocommerce_add_to_cart_fragments-filter. Reden: een
+// paar seconden ná elke paginalaad haalt WooCommerce's eigen
+// cart-fragments.min.js altijd zelf ?wc-ajax=get_refreshed_fragments op (ook
+// zonder dat er iets aan de winkelwagen wijzigt) en overschrijft daarmee de
+// pop-up-HTML opnieuw — dát verzoek bootstrapt WordPress zonder ooit de
+// 'wp'-hook te vuren (zelfde reden als bij de checkout-sweep elders in dit
+// bestand), dus zonder de tweede aanroep zou de net-correct getoonde
+// staffelprijs een fractie van een seconde later alsnog overschreven worden
+// door de nog niet herberekende, stale basisprijs: "laadt wel goed, maar
+// verdwijnt meteen weer".
+function mkcp_force_recalc_for_price_adjustment_indicator() {
+    if ( is_admin() || wp_doing_cron() ) return;
+    if ( empty( mkcp_config()['price_adjustment_indicator'] ) ) return;
+    if ( ! function_exists( 'WC' ) || ! WC()->cart || WC()->cart->is_empty() ) return;
+    WC()->cart->calculate_totals();
+}
+add_action( 'wp', 'mkcp_force_recalc_for_price_adjustment_indicator', 20 );
+
+/**
+ * Vergelijkt de live cart-item-prijs met een verse catalogusprijs. Werkt met elk
+ * mechanisme dat de prijs van een cart item muteert (staffelprijzen-plugin,
+ * thema-hook, etc.) — kijkt alleen naar het resultaat, niet naar de oorzaak.
+ */
+function mkcp_get_price_adjustment_info( $cart_item ) {
+    if ( empty( $cart_item['data'] ) || ! is_a( $cart_item['data'], 'WC_Product' ) ) return false;
+
+    $lookup_id = ! empty( $cart_item['variation_id'] ) ? $cart_item['variation_id'] : $cart_item['product_id'];
+    $catalog_product = wc_get_product( $lookup_id );
+    if ( ! $catalog_product ) return false;
+
+    $catalog_price  = (float) $catalog_product->get_price();
+    $adjusted_price = (float) $cart_item['data']->get_price();
+
+    if ( abs( $catalog_price - $adjusted_price ) < 0.005 ) return false;
+
+    return [
+        'catalog_price'  => $catalog_price,
+        'adjusted_price' => $adjusted_price,
+        'discount_pct'   => $catalog_price > 0 ? (int) round( ( 1 - $adjusted_price / $catalog_price ) * 100 ) : 0,
+    ];
+}
+
+// Wordt direct vanuit templates/cart-popup.php aangeroepen (zelfde patroon als
+// de voorraadbadge), niet via een generieke action — zo komt de badge in de
+// item-infokolom terecht i.p.v. als los flex-item ná die kolom.
+function mkcp_render_price_adjustment_badge( $cart_item, $config ) {
+    if ( empty( $config['price_adjustment_indicator'] ) ) return;
+    if ( ! mkcp_get_price_adjustment_info( $cart_item ) ) return;
+    echo '<div class="mk-cart-popup__price-adjustment-badge">' .
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="20 6 9 17 4 12"/></svg>' .
+        esc_html__( 'Staffelprijs toegepast', 'mk-cart-popup' ) . '</div>';
+}
+
+// Zelfde indicator op het besteloverzicht (cart-pagina en checkout) — via
+// WooCommerce's eigen standaard item-data-filter, werkt dus los van of de
+// Cart Checkout-builder actief is. Let op: dit is een live-cart-weergave-
+// filter; na het plaatsen van de bestelling leest WooCommerce de order-item-
+// meta i.p.v. deze filter, dus dit label verschijnt niet meer op de
+// bedankt-pagina of in de bestelbevestigingsmail.
+//
+// Key bewust zonder spatie ("Staffelprijs" i.p.v. "Let op") — WooCommerce's
+// cart/cart-item-data.php-template genereert de dt/dd-class via
+// sanitize_html_class('variation-' . $key), en die functie laat spaties
+// gewoon staan. Met een spatie in de key zou de resulterende class-attribuut-
+// waarde ("variation-Let op") door de browser als twee losse classes worden
+// gelezen, waardoor de CSS-pill in checkout.scss 'm niet meer kan targeten.
+add_filter( 'woocommerce_get_item_data', 'mkcp_checkout_add_price_adjustment_note', 10, 2 );
+
+function mkcp_checkout_add_price_adjustment_note( $item_data, $cart_item ) {
+    if ( empty( mkcp_config()['price_adjustment_indicator'] ) ) return $item_data;
+    if ( ! mkcp_get_price_adjustment_info( $cart_item ) ) return $item_data;
+    // Key bewust lowercase: dt.variation-staffelprijs wordt sowieso via CSS
+    // verborgen (zie checkout.scss), dus de casing is alleen relevant voor de
+    // class-naam die sanitize_html_class() er ongewijzigd van maakt — niet
+    // voor wat de klant te zien krijgt (dat is $value hieronder).
+    $item_data[] = [
+        'key'     => 'staffelprijs',
+        'value'   => __( 'Staffelprijs toegepast', 'mk-cart-popup' ),
+        'display' => '',
+    ];
+    return $item_data;
+}
+
 // ── AJAX: re-add item (undo remove) ───────────────────────────────────────────
 
 add_action( 'wp_ajax_mkcp_re_add_item',        'mkcp_ajax_re_add_item' );
@@ -927,6 +1035,76 @@ function mkcp_ajax_re_add_item() {
     } else {
         wp_send_json_error( [ 'message' => __( 'Kon product niet terugplaatsen.', 'mk-cart-popup' ) ] );
     }
+}
+
+
+// ── AJAX: grouped product toevoegen (meerdere children in 1 request) ─────────
+//
+// WooCommerce's eigen wc-ajax=add_to_cart-endpoint ondersteunt geen meerdere
+// producten in 1 call (WC_AJAX::add_to_cart() leest alleen een los product_id
+// + quantity) — grouped-productformulieren (quantity[child_id]=n per rij)
+// gaan daarom via dit eigen endpoint, dat alle children in 1 request-cyclus
+// valideert en toevoegt.
+
+add_action( 'wp_ajax_mkcp_add_grouped_to_cart',        'mkcp_ajax_add_grouped_to_cart' );
+add_action( 'wp_ajax_nopriv_mkcp_add_grouped_to_cart', 'mkcp_ajax_add_grouped_to_cart' );
+
+function mkcp_ajax_add_grouped_to_cart() {
+    check_ajax_referer( 'mkcp_nonce', 'nonce' );
+
+    $parent_id = absint( $_POST['parent_id'] ?? 0 );
+    $items     = json_decode( wp_unslash( $_POST['items'] ?? '{}' ), true );
+
+    if ( ! is_array( $items ) || empty( $items ) ) {
+        wp_send_json_error( [ 'message' => __( 'Kies eerst een aantal.', 'mk-cart-popup' ) ] );
+        return;
+    }
+
+    $parent = $parent_id ? wc_get_product( $parent_id ) : false;
+    if ( ! $parent || ! $parent->is_type( 'grouped' ) ) {
+        wp_send_json_error( [ 'message' => __( 'Ongeldig product.', 'mk-cart-popup' ) ] );
+        return;
+    }
+
+    // Children altijd herverifiëren tegen de echte parent-children-lijst i.p.v.
+    // blind te vertrouwen op wat de client meestuurt.
+    $valid_children = array_map( 'absint', $parent->get_children() );
+    $added          = 0;
+    $error_messages = [];
+
+    foreach ( $items as $child_id => $qty ) {
+        $child_id = absint( $child_id );
+        $qty      = max( 1, intval( $qty ) );
+
+        if ( ! in_array( $child_id, $valid_children, true ) ) continue;
+
+        wc_clear_notices();
+        $result = mkcp_add_to_cart_validated( $child_id, $qty );
+
+        if ( $result ) {
+            $added++;
+        } else {
+            $notices = wc_get_notices( 'error' );
+            if ( ! empty( $notices ) ) {
+                $error_messages[] = wp_strip_all_tags( $notices[0]['notice'] );
+            }
+        }
+        wc_clear_notices();
+    }
+
+    if ( ! $added ) {
+        wp_send_json_error( [
+            'message' => $error_messages
+                ? implode( ' ', array_unique( $error_messages ) )
+                : __( 'Kon niets toevoegen aan de winkelwagen.', 'mk-cart-popup' ),
+        ] );
+        return;
+    }
+
+    wp_send_json_success( [
+        'fragments' => mkcp_get_fragment(),
+        'message'   => $error_messages ? implode( ' ', array_unique( $error_messages ) ) : '',
+    ] );
 }
 
 
