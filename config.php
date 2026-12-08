@@ -60,6 +60,7 @@ function mkcp_defaults() {
         'stock_indicator'         => false,
         'stock_threshold'         => 5,
         'price_adjustment_indicator' => false,
+        'price_adjustment_tiers_autodetect' => false,
         'cart_icon_selector'      => '',
         'cart_badge_position'     => 'top-right',
         'cart_count_badge_enabled'  => false,
@@ -374,7 +375,7 @@ function mkcp_config() {
     $config = array_merge( $defaults, $saved );
 
     // Cast booleans (stored as '1'/'0' strings by HTML forms).
-    foreach ( [ 'enabled', 'free_shipping_bar', 'redirect_cart', 'btw_split', 'analytics_enabled', 'analytics_wc_stats', 'analytics_debug', 'show_coupon', 'save_for_later', 'stock_indicator', 'price_adjustment_indicator', 'save_cart_url', 'save_cart_email', 'crosssell_enabled', 'cart_count_badge_enabled', 'delivery_preview_enabled', 'style_expand_enabled', 'style_dark_mode_enabled', 'mobile_app_experience', 'account_link_enabled', 'trust_badge_enabled', 'style_resize_enabled', 'security_ratelimit_enabled',
+    foreach ( [ 'enabled', 'free_shipping_bar', 'redirect_cart', 'btw_split', 'analytics_enabled', 'analytics_wc_stats', 'analytics_debug', 'show_coupon', 'save_for_later', 'stock_indicator', 'price_adjustment_indicator', 'price_adjustment_tiers_autodetect', 'save_cart_url', 'save_cart_email', 'crosssell_enabled', 'cart_count_badge_enabled', 'delivery_preview_enabled', 'style_expand_enabled', 'style_dark_mode_enabled', 'mobile_app_experience', 'account_link_enabled', 'trust_badge_enabled', 'style_resize_enabled', 'security_ratelimit_enabled',
         'price_hide_all', 'price_show_item', 'price_show_subtotal', 'price_show_shipping', 'price_show_tax' ] as $key ) {
         $config[ $key ] = ! empty( $config[ $key ] );
     }
@@ -413,7 +414,7 @@ function mkcp_config() {
 
     // Gate premium-only features when the active license doesn't cover them.
     if ( function_exists( 'mkcp_license_has' ) && ! mkcp_license_has( 'premium' ) ) {
-        foreach ( [ 'btw_split', 'save_for_later', 'stock_indicator', 'price_adjustment_indicator', 'analytics_enabled', 'analytics_wc_stats', 'analytics_debug', 'save_cart_url', 'save_cart_email', 'mobile_app_experience' ] as $k ) {
+        foreach ( [ 'btw_split', 'save_for_later', 'stock_indicator', 'price_adjustment_indicator', 'price_adjustment_tiers_autodetect', 'analytics_enabled', 'analytics_wc_stats', 'analytics_debug', 'save_cart_url', 'save_cart_email', 'mobile_app_experience' ] as $k ) {
             $cache[ $k ] = false;
         }
         $cache['blocks'] = [];
