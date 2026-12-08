@@ -3122,27 +3122,194 @@ a.mkcp-block-img-link {
 
 
 /* ── Staffelprijs/prijsaanpassing-indicator ──────────────────────────────── */
+/* Zelfde regels staan ook in checkout.scss (los gecompileerd bundel) — zie de
+   toelichting daar voor waarom dit niet gedeeld wordt via één bestand. */
+
+// <details>/<summary> i.p.v. een los gepositioneerde hover-tooltip: native,
+// JS-loze in-/uitklap die gewoon in de documentstroom meegroeit (geen
+// overflow-voorouder kan 'm meer afsnijden, zoals eerder gebeurde).
+.mk-cart-popup__price-adjustment {
+    display    : block;
+    width      : fit-content;
+    max-width  : 100%;
+    margin-top : 8px;
+    margin-bottom: 2px;
+}
+
+.mk-cart-popup__price-adjustment-summary {
+    display    : inline-flex;
+    align-items: center;
+    gap        : 8px;
+    cursor     : pointer;
+    list-style : none;
+    user-select: none;
+
+    &::-webkit-details-marker { display: none; }
+    &::marker { content: ''; }
+
+    &:focus-visible {
+        outline       : 2px solid #1565a3;
+        outline-offset: 2px;
+        border-radius : 4px;
+    }
+}
 
 .mk-cart-popup__price-adjustment-badge {
     display    : inline-flex;
     align-items: center;
-    width      : fit-content;
-    gap        : 4px;
+    gap        : 5px;
     font-size  : var(--mkcp-font-xs);
-    font-weight: 500;
+    font-weight: 700;
     color      : #1565a3;
     background : #eef6fc;
     border     : 1px solid #c3dff0;
-    border-radius: 4px;
-    padding    : 2px 7px;
-    margin-top : 4px;
+    border-radius: 999px;
+    padding    : 4px 10px;
     line-height: 1.4;
+}
 
-    svg {
-        width    : 11px;
-        height   : 11px;
-        flex-shrink: 0;
+.mk-cart-popup__price-adjustment-check::before {
+    content    : '✓';
+    font-weight: 700;
+}
+
+.mk-cart-popup__price-adjustment-info {
+    display    : inline-flex;
+    align-items: center;
+    justify-content: center;
+    width      : 17px;
+    height     : 17px;
+    border-radius: 999px;
+    background : #fff;
+    border     : 1.5px solid #1565a3;
+    color      : #1565a3;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size  : 11px;
+    font-style : italic;
+    font-weight: 700;
+    line-height: 1;
+    flex-shrink: 0;
+}
+
+.mk-cart-popup__price-adjustment-tiers {
+    margin-top : 6px;
+    background : #fff;
+    border     : 1px solid #e1e6ea;
+    border-radius: 10px;
+    box-shadow : 0 2px 10px rgba(20, 20, 19, 0.06);
+    overflow   : hidden;
+    min-width  : 220px;
+    max-width  : 320px;
+}
+
+// Progressive enhancement door assets/price-adjustment.js: zodra JS de
+// positie heeft berekend, krijgt het paneel deze klasse en wordt het een
+// zwevend "popup"-kaartje (position: fixed, top/left als inline style) i.p.v.
+// de rij naar beneden te duwen. Zonder JS blijft de regel hierboven gelden —
+// dat is dus de garantie dat dit nooit opnieuw kan worden afgesneden.
+//
+// z-index MOET boven --mkcp-z (10.000.000, zie bovenin dit bestand) uitkomen:
+// het paneel wordt door price-adjustment.js naar <body> verplaatst, dus
+// buiten .mk-cart-popup zelf — als sibling van de drawer telt dan gewoon de
+// z-index-waarde mee, en bij 100000 zou het zwevende kaartje alsnog ONDER de
+// drawer (die z-index: 10.000.000 heeft) verdwijnen. Bewust een vaste waarde
+// i.p.v. calc(var(--mkcp-z) + 1): --mkcp-z is alleen gedefinieerd op
+// .mk-cart-popup zelf (custom properties erven alleen via de DOM-boom naar
+// beneden) — ná het verplaatsen naar <body> is die variabele daar niet meer
+// beschikbaar en zou de hele z-index-regel ongeldig worden.
+.mk-cart-popup__price-adjustment-tiers.mkcp-pa-floating {
+    position   : fixed;
+    margin-top : 0;
+    z-index    : 10000001;
+    box-shadow : 0 8px 28px rgba(20, 20, 19, 0.18);
+
+    // Snelle fade+schuif i.p.v. abrupt verschijnen/verdwijnen. De klasse
+    // .mkcp-pa-visible wordt door price-adjustment.js pas ná een geforceerde
+    // reflow toegevoegd (fade-in) resp. meteen weer verwijderd vóór het
+    // daadwerkelijk sluiten (fade-out, zie FADE_MS aldaar) — zo speelt deze
+    // transitie altijd echt af i.p.v. in één stap te worden gecommit.
+    opacity       : 0;
+    transform     : translateY(-4px);
+    pointer-events: none;
+    transition    : opacity .12s ease, transform .12s ease;
+
+    &.mkcp-pa-visible {
+        opacity       : 1;
+        transform     : translateY(0);
+        pointer-events: auto;
     }
+}
+
+.mk-cart-popup__price-adjustment-tooltip-header {
+    padding    : 7px 12px;
+    background : #f6f8fa;
+    border-bottom: 1px solid #e1e6ea;
+    font-size  : 10px;
+    font-weight: 700;
+    color      : #5c5648;
+    text-transform: uppercase;
+    letter-spacing: .03em;
+}
+
+.mk-cart-popup__price-adjustment-tooltip-row {
+    display    : grid;
+    grid-template-columns: 1fr auto 42px;
+    align-items: baseline;
+    column-gap : 12px;
+    padding    : 7px 12px;
+    font-size  : 12px;
+
+    & + & { border-top: 1px solid #f0f2f4; }
+}
+
+// De staffel die nu daadwerkelijk van toepassing is (op basis van de huidige
+// hoeveelheid in de winkelwagen) krijgt een eigen achtergrond, zodat meteen
+// duidelijk is welke korting je al hebt i.p.v. alleen een lijst mogelijkheden.
+.mk-cart-popup__price-adjustment-tooltip-row--active {
+    background: #eef6ff;
+
+    .mk-cart-popup__price-adjustment-tooltip-qty,
+    .mk-cart-popup__price-adjustment-tier-price,
+    .mk-cart-popup__price-adjustment-tooltip-pct {
+        color: #0d4a7a;
+    }
+}
+
+.mk-cart-popup__price-adjustment-tooltip-qty {
+    color      : #55504a;
+}
+
+.mk-cart-popup__price-adjustment-tier-price {
+    font-weight: 700;
+    text-align : right;
+    white-space: nowrap;
+}
+
+.mk-cart-popup__price-adjustment-tooltip-pct {
+    color      : #1565a3;
+    font-weight: 700;
+    text-align : right;
+}
+
+// Tier-prijs in de tooltip volgt dezelfde incl./excl.-BTW-schakelaar als de
+// rest van de pop-up (zie .is-btw-incl/.is-btw-excl op .mk-cart-popup verderop
+// in dit bestand) — standaard incl., ongeacht of de schakelaar zelf actief is.
+.mk-cart-popup__price-adjustment-tier-price {
+    .price-excl-tax { display: none; }
+    .price-incl-tax { display: inline; }
+}
+.mk-cart-popup.is-btw-excl .mk-cart-popup__price-adjustment-tier-price {
+    .price-incl-tax { display: none; }
+    .price-excl-tax { display: inline; }
+}
+
+// assets/price-adjustment.js verplaatst het zwevende paneel naar <body> (zie
+// de toelichting bovenaan dat bestand), waardoor .mk-cart-popup niet langer
+// een voorouder is — de regel hierboven zou dan niet meer matchen. Dezelfde
+// is-btw-excl-klasse wordt daarom ook rechtstreeks op het paneel zelf gezet.
+.mk-cart-popup__price-adjustment-tiers.is-btw-excl .mk-cart-popup__price-adjustment-tier-price {
+    .price-incl-tax { display: none; }
+    .price-excl-tax { display: inline; }
 }
 
 

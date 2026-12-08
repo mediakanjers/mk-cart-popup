@@ -377,6 +377,7 @@ $app_mode = function_exists( 'mkcp_license_has' ) && mkcp_license_has( 'premium'
                                     min="<?php echo esc_attr( max( 1, $min_qty ) ); ?>"
                                     <?php if ( $max_qty > 0 ) : ?>max="<?php echo esc_attr( $max_qty ); ?>"<?php endif; ?>
                                     data-key="<?php echo esc_attr( $cart_item_key ); ?>"
+                                    style="font-size:<?php echo esc_attr( mkcp_qty_input_font_size( strlen( (string) $quantity ) ) ); ?>px"
                                     aria-label="<?php esc_attr_e( 'Quantity', 'woocommerce' ); ?>">
                                 <button class="mk-cart-popup__qty-btn mk-cart-popup__qty-btn--plus<?php echo $at_max ? ' is-disabled' : ''; ?>"
                                     data-key="<?php echo esc_attr( $cart_item_key ); ?>"

@@ -2358,6 +2358,22 @@ $icons = [
                                 <p class="mkcp-input-hint">Zichtbaar in zowel de winkelwagen-pop-up als het besteloverzicht op checkout.</p>
                             </div>
                         </div>
+
+                        <div class="mkcp-setting-row">
+                            <div class="mkcp-setting-label">
+                                <strong>Staffeltabel automatisch herkennen</strong>
+                                <small>Herkent zelf de staffelprijzen-tabel uit de bekende <code>_bulk_discount_rules</code>-postmeta (het Mediakanjers-thema-formaat) en toont die dan in een (i)-icoon naast het kortingspercentage — geen aparte koppeling per site nodig. Gebruikt een ander mechanisme een eigen formaat, dan kan dat alsnog zelf <code>mkcp_price_adjustment_tiers</code> invullen (zie documentatie); zonder herkenning of koppeling blijft de badge gewoon bij het percentage.</small>
+                            </div>
+                            <div class="mkcp-setting-control">
+                                <div class="mkcp-toggle-wrap">
+                                    <label class="mkcp-toggle">
+                                        <input type="checkbox" name="mkcp_price_adjustment_tiers_autodetect" value="1" <?php checked( ! empty( $c['price_adjustment_tiers_autodetect'] ) ); ?>>
+                                        <span class="mkcp-toggle-track"><span class="mkcp-toggle-thumb"></span></span>
+                                    </label>
+                                    <span class="mkcp-toggle-label">Automatische herkenning ingeschakeld</span>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
 

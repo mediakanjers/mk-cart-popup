@@ -2,7 +2,7 @@
 /**
  * Plugin Name:  MK Cart Popup & Checkout
  * Description:  Slide-in cart drawer, checkout builder, customer account mini-app (orders, wishlist, returns, notifications) and abandoned-cart recovery for WooCommerce — all in one plugin.
- * Version:      1.17.0
+ * Version:      1.17.1
  * Author:       Mediakanjers
  * Author URI:   https://mediakanjers.nl
  * Requires PHP: 8.1
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 define( 'MKCP_PATH', plugin_dir_path( __FILE__ ) );
 define( 'MKCP_URL',  plugin_dir_url( __FILE__ ) );
-define( 'MKCP_VER',  '1.17.0' );
+define( 'MKCP_VER',  '1.17.1' );
 
 // Ondergrens (px) voor de drawer-breedte: gedeeld door de winkelier-instelling
 // (admin/settings.php + de clamp in config.php), de sleepgreep-template
@@ -203,6 +203,19 @@ add_action( 'wp_enqueue_scripts', function() {
         if ( ! empty( $style_cfg['style_dark_mode_enabled'] ) ) {
             wp_add_inline_style( 'mk-cart-popup-checkout', mkcp_style_inline_css_dark( $style_cfg ) );
         }
+
+        // Hover + zwevend-paneel-gedrag voor de staffelprijs-badge (zie
+        // mkcp_build_price_adjustment_badge_html()) — puur progressive
+        // enhancement, badge zelf werkt ook zonder dit script.
+        if ( ! empty( $style_cfg['price_adjustment_indicator'] ) ) {
+            wp_enqueue_script(
+                'mk-cart-popup-price-adjustment',
+                MKCP_URL . 'assets/price-adjustment.js',
+                [],
+                MKCP_VER,
+                true
+            );
+        }
     }
 
     // Auto-enqueue child theme checkout CSS overrides.
@@ -313,6 +326,21 @@ add_action( 'wp_enqueue_scripts', function() {
     );
 
     $config = mkcp_config();
+
+    // Hover + zwevend-paneel-gedrag voor de staffelprijs-badge (zie
+    // mkcp_build_price_adjustment_badge_html()) — puur progressive
+    // enhancement, badge zelf werkt ook zonder dit script. Zelfde bestand als
+    // bij checkout (zie enqueue-blok hierboven), onafhankelijk geladen omdat
+    // dit een los wp_enqueue_scripts-haakje is.
+    if ( ! empty( $config['price_adjustment_indicator'] ) ) {
+        wp_enqueue_script(
+            'mk-cart-popup-price-adjustment',
+            MKCP_URL . 'assets/price-adjustment.js',
+            [],
+            MKCP_VER,
+            true
+        );
+    }
 
     // Mobiele app-ervaring (Instellingen → Styling, premium): bottom-sheet-drag,
     // swipe-to-remove en haptics. Alleen geladen als de toggle aanstaat.
@@ -949,10 +977,22 @@ function mkcp_get_price_adjustment_info( $cart_item ) {
     if ( empty( $cart_item['data'] ) || ! is_a( $cart_item['data'], 'WC_Product' ) ) return false;
 
     $lookup_id = ! empty( $cart_item['variation_id'] ) ? $cart_item['variation_id'] : $cart_item['product_id'];
-    $catalog_product = wc_get_product( $lookup_id );
-    if ( ! $catalog_product ) return false;
 
-    $catalog_price  = (float) $catalog_product->get_price();
+    // Bewust de ruwe, ongefilterde '_price'-postmeta i.p.v.
+    // wc_get_product( $lookup_id )->get_price(): sommige prijsmechanismes
+    // (bv. een staffelprijzen-hook op woocommerce_product_get_price /
+    // _variation_get_price) passen de korting buiten de productpagina toe op
+    // ÉLKE opvraging van dat product, dus ook op onze "verse catalogusprijs"-
+    // lookup — waardoor die net zo gekort zou zijn als de cart-item-prijs en
+    // het verschil (en daarmee de badge) ten onrechte zou verdwijnen zodra er
+    // niet op de productpagina zelf wordt gekeken. De '_price'-postmeta wordt
+    // alleen bijgewerkt bij het opslaan van het product (ongeacht lopende
+    // cart-hoeveelheid), en is daarmee de enige betrouwbare, mechanisme-
+    // onafhankelijke basisprijs.
+    $catalog_price = get_post_meta( $lookup_id, '_price', true );
+    if ( $catalog_price === '' ) return false;
+    $catalog_price = (float) $catalog_price;
+
     $adjusted_price = (float) $cart_item['data']->get_price();
 
     if ( abs( $catalog_price - $adjusted_price ) < 0.005 ) return false;
@@ -964,15 +1004,175 @@ function mkcp_get_price_adjustment_info( $cart_item ) {
     ];
 }
 
+/**
+ * Ingebouwde herkenning van de staffeltabel uit de '_bulk_discount_rules'-
+ * postmeta — het formaat van de Mediakanjers-thema's (Cobweb/MKBase e.a.):
+ * een JSON-object {"20":"7.03","80":"6.56",...} op het product of, bij een
+ * variabel product, op de variatie zelf (met terugval op het hoofdproduct als
+ * de variatie geen eigen regels heeft, zelfde volgorde als de thema-hook dit
+ * zelf leest). Alleen actief als 'price_adjustment_tiers_autodetect' aanstaat
+ * (zie Instellingen → Checkout) — géén aanname dat elke site dit formaat
+ * gebruikt, puur een optionele, uitzetbare herkenning.
+ */
+function mkcp_get_builtin_price_adjustment_tiers( $cart_item ) {
+    $lookup_id = ! empty( $cart_item['variation_id'] ) ? $cart_item['variation_id'] : $cart_item['product_id'];
+
+    $raw = get_post_meta( $lookup_id, '_bulk_discount_rules', true );
+    if ( empty( $raw ) && ! empty( $cart_item['variation_id'] ) ) {
+        $raw = get_post_meta( $cart_item['product_id'], '_bulk_discount_rules', true );
+    }
+    if ( empty( $raw ) ) return false;
+
+    $rules = json_decode( $raw, true );
+    if ( ! is_array( $rules ) || empty( $rules ) ) return false;
+
+    $tiers = [];
+    foreach ( $rules as $min_qty => $price ) {
+        if ( ! is_numeric( $min_qty ) || ! is_numeric( $price ) ) continue;
+        $tiers[] = [ 'min_qty' => (int) $min_qty, 'price' => (float) $price ];
+    }
+    return $tiers ?: false;
+}
+
+/**
+ * Staffeltabel voor de (i)-tooltip bij de badge. Twee bronnen, in volgorde:
+ * 1) het generieke filter 'mkcp_price_adjustment_tiers' — voor een thema of
+ *    plugin met een eigen, afwijkend formaat (zie admin/docs.php voor een
+ *    voorbeeld);
+ * 2) als dat niets oplevert én de instelling 'price_adjustment_tiers_autodetect'
+ *    aanstaat: de ingebouwde '_bulk_discount_rules'-herkenning hierboven.
+ * Levert geen van beide iets op, dan blijft de badge gewoon bij het
+ * kortingspercentage uit mkcp_get_price_adjustment_info() — dat werkt altijd,
+ * op elke website, ongeacht welk (of geen) mechanisme daar actief is.
+ *
+ * Tier-vorm (van beide bronnen): ['min_qty' => int, 'price' => float
+ * (excl.-btw, zelfde grondslag als het product zelf), 'discount_pct' =>
+ * int (optioneel, wordt anders berekend)].
+ */
+function mkcp_get_price_adjustment_tiers( $cart_item, $info ) {
+    $tiers = apply_filters( 'mkcp_price_adjustment_tiers', false, $cart_item, $info );
+
+    if ( ! is_array( $tiers ) || empty( $tiers ) ) {
+        if ( ! empty( mkcp_config()['price_adjustment_tiers_autodetect'] ) ) {
+            $tiers = mkcp_get_builtin_price_adjustment_tiers( $cart_item );
+        }
+    }
+
+    if ( ! is_array( $tiers ) || empty( $tiers ) ) return false;
+
+    $normalized = [];
+    foreach ( $tiers as $tier ) {
+        if ( empty( $tier['min_qty'] ) || ! isset( $tier['price'] ) ) continue;
+        $min_qty = (int) $tier['min_qty'];
+        $price   = (float) $tier['price'];
+        $pct     = isset( $tier['discount_pct'] )
+            ? (int) $tier['discount_pct']
+            : ( $info['catalog_price'] > 0 ? (int) round( ( 1 - $price / $info['catalog_price'] ) * 100 ) : 0 );
+        $normalized[] = [ 'min_qty' => $min_qty, 'price' => $price, 'discount_pct' => $pct ];
+    }
+    if ( empty( $normalized ) ) return false;
+
+    usort( $normalized, function( $a, $b ) { return $a['min_qty'] <=> $b['min_qty']; } );
+    return $normalized;
+}
+
+/**
+ * Bouwt de badge-HTML, gedeeld door pop-up en checkout. Bewust geen <svg> en
+ * geen afhankelijkheid van attributen die niet overal overleven: deze HTML
+ * gaat in checkout ook door WooCommerce's woocommerce_get_item_data →
+ * wpautop() → wp_kses_post() (zie cart-item-data.php), dat standaard geen
+ * svg/img toelaat en niet-overal-toegestane attributen (tabindex/role/
+ * aria-label) stilletjes strip — in de pop-up (rechtstreeks ge-echode
+ * template-output, geen kses) blijven die wel intact, dus daar is de tooltip
+ * ook met toetsenbord te openen; in checkout werkt 'm alleen op hover, maar
+ * blijft de inhoud (percentage, tabel) overal gewoon zichtbaar.
+ * Elke tier-prijs wordt als DUBBEL bedrag opgenomen (.price-incl-tax /
+ * .price-excl-tax, zelfde opzet als elders in checkout — zie
+ * includes/checkout-frontend.php), zodat de bestaande incl./excl.-BTW-
+ * schakelaar (assets/checkout-btw.js, window.mkcpBtwSwitch) 'm meteen
+ * live mee laat schakelen, zonder dat deze tooltip zelf hoeft te weten
+ * welke stand actief is.
+ */
+function mkcp_build_price_adjustment_badge_html( $cart_item, $info, $tiers = null ) {
+    if ( $tiers === null ) $tiers = mkcp_get_price_adjustment_tiers( $cart_item, $info );
+
+    $badge  = '<span class="mk-cart-popup__price-adjustment-badge">';
+    $badge .= '<span class="mk-cart-popup__price-adjustment-check" aria-hidden="true"></span>';
+    $badge .= sprintf( esc_html__( '%d%% staffelkorting', 'mk-cart-popup' ), $info['discount_pct'] );
+    $badge .= '</span>';
+
+    if ( ! $tiers ) {
+        return '<span class="mk-cart-popup__price-adjustment">' . $badge . '</span>';
+    }
+
+    // <details>/<summary> i.p.v. een los gepositioneerde hover-tooltip: native,
+    // JS-loze in-/uitklap (dus ook bruikbaar op touch-apparaten) die gewoon in
+    // de normale documentstroom meegroeit. Een absoluut gepositioneerde
+    // tooltip werd zowel in de pop-up (overflow-y:auto op de scrollbare
+    // regel-lijst) als op checkout (overflow-x:auto op de adreskiezer-wrapper
+    // elders in dezelfde voorouderketen) afgesneden door een voorouder met
+    // overflow — dat probleem bestaat hier niet, want er is niets om af te
+    // snijden: de tabel groeit gewoon de rij in, net als elk ander blokelement.
+    $html  = '<details class="mk-cart-popup__price-adjustment">';
+    $html .= '<summary class="mk-cart-popup__price-adjustment-summary" aria-label="' . esc_attr__( 'Toon staffelprijzen', 'mk-cart-popup' ) . '">';
+    $html .= $badge;
+    $html .= '<span class="mk-cart-popup__price-adjustment-info" aria-hidden="true">i</span>';
+    $html .= '</summary>';
+    // Welke staffel nu daadwerkelijk van toepassing is (hoogste min_qty die de
+    // huidige winkelwagen-hoeveelheid nog haalt) krijgt een eigen achtergrond,
+    // zodat in één oogopslag duidelijk is welke korting je al hebt i.p.v. een
+    // kale lijst van alle mogelijke staffels.
+    $cart_qty     = isset( $cart_item['quantity'] ) ? (int) $cart_item['quantity'] : 0;
+    $active_index = -1;
+    foreach ( $tiers as $i => $tier ) {
+        if ( $cart_qty >= $tier['min_qty'] ) $active_index = $i;
+    }
+
+    $html .= '<div class="mk-cart-popup__price-adjustment-tiers">';
+    $html .= '<div class="mk-cart-popup__price-adjustment-tooltip-header">' . esc_html__( 'Staffelprijzen voor dit product', 'mk-cart-popup' ) . '</div>';
+    foreach ( $tiers as $i => $tier ) {
+        $product    = $cart_item['data'];
+        $price_incl = wc_get_price_including_tax( $product, [ 'qty' => 1, 'price' => $tier['price'] ] );
+        $price_excl = wc_get_price_excluding_tax( $product, [ 'qty' => 1, 'price' => $tier['price'] ] );
+        $row_class  = 'mk-cart-popup__price-adjustment-tooltip-row';
+        if ( $i === $active_index ) $row_class .= ' mk-cart-popup__price-adjustment-tooltip-row--active';
+        $html .= '<div class="' . esc_attr( $row_class ) . '">';
+        $html .= '<span class="mk-cart-popup__price-adjustment-tooltip-qty">' . sprintf( esc_html__( 'Vanaf %d stuks', 'mk-cart-popup' ), $tier['min_qty'] ) . '</span>';
+        $html .= '<span class="mk-cart-popup__price-adjustment-tier-price">'
+               . '<span class="price-incl-tax">' . wc_price( $price_incl ) . '</span>'
+               . '<span class="price-excl-tax">' . wc_price( $price_excl ) . '</span>'
+               . '</span>';
+        $html .= '<span class="mk-cart-popup__price-adjustment-tooltip-pct">-' . (int) $tier['discount_pct'] . '%</span>';
+        $html .= '</div>';
+    }
+    $html .= '</div>';
+    $html .= '</details>';
+
+    return $html;
+}
+
+// Het aantal-veld in de pop-up is 40px breed, met een vaste font-size van 1em
+// (16px) om iOS Safari's auto-zoom-bij-focus op kleinere invoervelden te
+// voorkomen. Vanaf 4 cijfers (bv. 1200) past die 16px niet meer naast de
+// +/- knoppen — schaalt dan iets terug, met 16px nog steeds als maximum voor
+// het normale bereik (1-999) waar de iOS-bescherming dus intact blijft.
+// Zelfde formule herhaald in assets/cart-popup.js (sizeQtyInputFontSize) voor
+// client-side updates (+/- knoppen, handmatige invoer) zonder page reload.
+function mkcp_qty_input_font_size( $digits ) {
+    $digits = max( 1, (int) $digits );
+    if ( $digits <= 3 ) return 16;
+    if ( $digits === 4 ) return 13;
+    return 11;
+}
+
 // Wordt direct vanuit templates/cart-popup.php aangeroepen (zelfde patroon als
 // de voorraadbadge), niet via een generieke action — zo komt de badge in de
 // item-infokolom terecht i.p.v. als los flex-item ná die kolom.
 function mkcp_render_price_adjustment_badge( $cart_item, $config ) {
     if ( empty( $config['price_adjustment_indicator'] ) ) return;
-    if ( ! mkcp_get_price_adjustment_info( $cart_item ) ) return;
-    echo '<div class="mk-cart-popup__price-adjustment-badge">' .
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="20 6 9 17 4 12"/></svg>' .
-        esc_html__( 'Staffelprijs toegepast', 'mk-cart-popup' ) . '</div>';
+    $info = mkcp_get_price_adjustment_info( $cart_item );
+    if ( ! $info ) return;
+    echo mkcp_build_price_adjustment_badge_html( $cart_item, $info );
 }
 
 // Zelfde indicator op het besteloverzicht (cart-pagina en checkout) — via
@@ -992,14 +1192,15 @@ add_filter( 'woocommerce_get_item_data', 'mkcp_checkout_add_price_adjustment_not
 
 function mkcp_checkout_add_price_adjustment_note( $item_data, $cart_item ) {
     if ( empty( mkcp_config()['price_adjustment_indicator'] ) ) return $item_data;
-    if ( ! mkcp_get_price_adjustment_info( $cart_item ) ) return $item_data;
+    $info = mkcp_get_price_adjustment_info( $cart_item );
+    if ( ! $info ) return $item_data;
     // Key bewust lowercase: dt.variation-staffelprijs wordt sowieso via CSS
     // verborgen (zie checkout.scss), dus de casing is alleen relevant voor de
     // class-naam die sanitize_html_class() er ongewijzigd van maakt — niet
     // voor wat de klant te zien krijgt (dat is $value hieronder).
     $item_data[] = [
         'key'     => 'staffelprijs',
-        'value'   => __( 'Staffelprijs toegepast', 'mk-cart-popup' ),
+        'value'   => mkcp_build_price_adjustment_badge_html( $cart_item, $info ),
         'display' => '',
     ];
     return $item_data;
