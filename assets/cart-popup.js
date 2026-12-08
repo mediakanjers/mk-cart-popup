@@ -1508,6 +1508,24 @@
         showToast( 'Winkelwagen bijgewerkt', 'success' );
     }
 
+    // Zelfde formule als mkcp_qty_input_font_size() in mk-cart-popup.php: het
+    // 40px-brede veld + vaste 1em (16px, tegen iOS-zoom-bij-focus) past geen
+    // 4+ cijfers meer naast de +/- knoppen. De server-gerenderde fragment-
+    // refresh (zie cartAjax() → applyFragments()) herstelt dit toch al na de
+    // AJAX-call, maar dat is pas na de debounce — dit zorgt dat het al meteen
+    // bij de klik/toets zelf klopt, zonder op dat antwoord te hoeven wachten.
+    function qtyInputFontSize( digits ) {
+        digits = Math.max( 1, digits );
+        if ( digits <= 3 ) return 16;
+        if ( digits === 4 ) return 13;
+        return 11;
+    }
+
+    function applyQtyInputFontSize( $input ) {
+        var len = String( $input.val() ).length;
+        $input.css( 'font-size', qtyInputFontSize( len ) + 'px' );
+    }
+
     // Debounce per item-key: snel meermaals op +/- klikken (of het aantal
     // typen) stuurt zo hooguit één AJAX-call met de uiteindelijke waarde,
     // i.p.v. bij elke klik een eigen, mogelijk overlappende request — die
@@ -1543,6 +1561,7 @@
         var qty   = parseInt( input.val(), 10 ) + 1;
         if ( max > 0 && qty > max ) return;
         input.val( qty );
+        applyQtyInputFontSize( input );
         scheduleQtyUpdate( key );
         var item = itemFromAttr( $( this ).closest( '.mk-cart-popup__item' ) );
         if ( item ) { item.quantity = 1; fireEvent( 'add_to_cart', { items: [ item ] } ); }
@@ -1556,6 +1575,7 @@
         if ( current <= min ) return;
         var qty = current - 1;
         input.val( qty );
+        applyQtyInputFontSize( input );
         scheduleQtyUpdate( key );
         var item = itemFromAttr( $( this ).closest( '.mk-cart-popup__item' ) );
         if ( item ) { item.quantity = 1; fireEvent( 'remove_from_cart', { items: [ item ] } ); }
@@ -1568,7 +1588,14 @@
         var qty = Math.max( min, parseInt( $( this ).val(), 10 ) || min );
         if ( max > 0 ) qty = Math.min( qty, max );
         $( this ).val( qty );
+        applyQtyInputFontSize( $( this ) );
         scheduleQtyUpdate( key );
+    } );
+
+    // Live meeschalen terwijl iemand zelf typt (vóór blur/change), zodat het
+    // nooit tussentijds overloopt tijdens het intikken van bv. "1200".
+    $( document ).on( 'input', '.mk-cart-popup__qty-input', function () {
+        applyQtyInputFontSize( $( this ) );
     } );
 
 
